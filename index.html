@@ -1,83 +1,142 @@
-
-<!DOCTYPE html>
+<!doctype html>
 <html lang="es">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Electricista Simulator</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Electricista Simulator 0.2</title>
 <style>
-body{background:#17212b;color:white;font-family:system-ui;margin:0;padding:15px}
+body{background:#17212b;color:white;font:16px system-ui;margin:0;padding:14px}
 main{max-width:700px;margin:auto}
-button{background:#34495e;color:white;border:1px solid #8093a5;border-radius:8px;padding:12px;margin:4px;font-size:15px}
-button.active{background:#008b8b}
-svg{width:100%;background:#243747;border-radius:12px;touch-action:manipulation}
-small{color:#b9c9d7}
+button{background:#34495e;color:white;border:1px solid #8093a5;border-radius:8px;padding:12px;margin:3px;font:inherit}
+button.active{background:#087d83}
+svg{width:100%;background:#243747;border-radius:12px}
+small{color:#bdcbd7}
+progress{width:100%}
+#report{white-space:pre-line;background:#263746;padding:12px;border-radius:8px}
 </style>
-</head>
-<body>
 <main>
-<h1>ELECTRICISTA SIMULATOR</h1>
-<p>Proyecto residencial 01</p>
+<h2>Electricista Simulator 0.2</h2>
+<p id="career"></p>
+<progress id="xpbar"></progress>
 <h3 id="stage"></h3>
-<svg id="room" viewBox="0 0 360 300"></svg>
+<svg id="room" viewBox="0 0 360 290"></svg>
 <div id="tools"></div>
 <p id="msg"></p>
-<button onclick="advance()">Inspeccionar / Avanzar</button>
-<button onclick="reset()">Reiniciar</button>
-<p><small>Versión 0.1 — Prototipo educativo. No certifica cumplimiento del NEC.</small></p>
+<button id="next" onclick="advance()">Inspeccionar / avanzar</button>
+<button onclick="reset()">Reiniciar proyecto</button>
+<p id="report" hidden></p>
+<small>Simulación educativa. No certifica cumplimiento del NEC ni sustituye formación profesional.</small>
 </main>
 <script>
-let phase=0,tool='Caja',items={},links=[],start=null;
-const spots=[[76,185],[132,169],[188,153],[244,137],[244,83],[174,56]];
-const names=['Rough-in','Sheetrock y pintura','Trim-out','Proyecto terminado'];
+const ranks=['Electricista callejero','Aprendiz','Aprendiz avanzado','Electricista residencial','Journeyman','Master Electrician','Supervisor','Contratista','Dueño de compañía'];
+const thresholds=[0,300,1000,3000,8000,25000,50000,100000,200000];
+
+let career={xp:0,money:0,job:1};
+try{
+let saved=JSON.parse(localStorage.getItem('electricista02'));
+if(saved&&Number.isFinite(saved.xp)&&Number.isFinite(saved.money)&&Number.isInteger(saved.job))career=saved;
+}catch(e){}
+
+let phase,tool,items,links,start,safety,errors,dirty,failed,wrong;
+
+const spots=[[76,185],[132,169],[188,153],[244,137],[244,83],[174,56],[95,95],[285,105]];
+
 const room=document.getElementById('room');
 const msg=document.getElementById('msg');
+const report=document.getElementById('report');
+
+function save(){
+try{
+localStorage.setItem('electricista02',JSON.stringify(career));
+return true;
+}catch(e){return false}
+}
 
 function draw(){
-document.getElementById('stage').textContent=names[phase];
-let s='<polygon points="20,210 250,145 340,200 110,270" fill="#8d8070"/>';
-s+='<polygon points="20,210 20,65 250,0 250,145" fill="'+(phase?'#dedbd1':'#45515b')+'"/>';
-s+='<polygon points="250,0 340,55 340,200 250,145" fill="'+(phase?'#b9b9b1':'#394650')+'"/>';
+let r=thresholds.filter(x=>career.xp>=x).length-1;
 
-if(!phase){
+document.getElementById('career').textContent=`Nivel ${r+1} · ${ranks[r]} | $${career.money} | ${career.xp} XP`;
+
+let bar=document.getElementById('xpbar');
+bar.max=thresholds[r+1]-thresholds[r]||1;
+bar.value=r===8?1:career.xp-thresholds[r];
+
+document.getElementById('stage').textContent=`Proyecto ${career.job-(phase===5?1:0)} · ${['Preparación segura','Rough-in','Sheetrock y pintura','Trim-out','Limpieza e inspección','Proyecto terminado'][phase]}`;
+
+let s='<polygon points="20,210 250,145 340,200 110,270" fill="#8d8070"/><polygon points="20,210 20,65 250,0 250,145" fill="'+(phase>=2?'#dedbd1':'#45515b')+'"/><polygon points="250,0 340,55 340,200 250,145" fill="#687681"/>';
+
+if(phase<2){
 for(let i=0;i<7;i++){
 let x=20+i*38,y=210-i*10.7;
 s+=`<path d="M${x} ${y}v-145" stroke="#c99b65" stroke-width="8"/>`;
 }
-s+='<path d="M20 65L250 0M20 210L250 145M250 0L340 55M250 145L340 200" stroke="#c99b65" stroke-width="7"/>';
 for(let [a,b] of links){
 s+=`<path d="M${spots[a]} L${spots[b]}" stroke="#f4cc48" stroke-width="4"/>`;
 }
 }
 
-spots.forEach(([x,y],i)=>{
+spots.slice(0,career.job>=3?8:6).forEach(([x,y],i)=>{
 let v=items[i];
+
 s+=`<g onclick="place(${i})"><circle cx="${x}" cy="${y}" r="19" fill="${start===i?'#f4cc48':'#263b4d'}" stroke="white" stroke-dasharray="3 3"/>`;
+
 if(v){
-s+=`<rect x="${x-9}" y="${y-12}" width="18" height="24" rx="3" fill="${v.done?'white':v.type==='Luz'?'#f4cc48':'#428ac9'}"/><text x="${x}" y="${y+4}" text-anchor="middle" font-size="11" fill="#17212b">${v.done?'✓':v.type==='Luz'?'L':'C'}</text>`;
+s+=`<rect x="${x-9}" y="${y-12}" width="18" height="24" rx="3" fill="${v.done?'white':v.type==='Luz'?'#f4cc48':'#428ac9'}"/><text x="${x}" y="${y+4}" text-anchor="middle" font-size="11">${v.done?'✓':v.type==='Luz'?'L':'C'}</text>`;
 }
 s+='</g>';
 });
+
 room.innerHTML=s;
 
-let opts=phase===0?['Caja','Luz','Cable','Borrar']:phase===2?['Receptáculo','Interruptor','Luminaria']:[];
-document.getElementById('tools').innerHTML=opts.map(t=>`<button class="${tool===t?'active':''}" onclick="select('${t}')">${t}</button>`).join('');
+let opts=phase===0?
+['Identificar circuito','Desconectar','Bloquear y etiquetar','Verificar ausencia de tensión']:
+phase===1?
+['Caja','Luz','Cable','Borrar']:
+phase===3?
+['Receptáculo','Interruptor','Luminaria']:
+phase===4?
+['Recoger residuos']:[];
+
+document.getElementById('tools').innerHTML=opts.map((t,i)=>`<button class="${tool===t?'active':''}" onclick="action(${i},this.textContent)">${t}</button>`).join('');
+
+document.getElementById('next').textContent=phase===5?'Siguiente proyecto':'Inspeccionar / avanzar';
 }
 
-function select(t){
-tool=t;
+function action(i,t){
+if(phase===0){
+if(i===safety){
+safety++;
+msg.textContent='Paso de seguridad registrado.';
+}else{
+errors++;
+msg.textContent='Orden incorrecto. Completa primero el paso pendiente.';
+}
+}else if(phase===4){
+dirty=false;
+msg.textContent='Área de trabajo limpia.';
+}else{
+tool=t.trim();
 start=null;
+}
 draw();
 }
 
 function place(i){
 if(phase===0){
+errors++;
+msg.textContent='Intervención bloqueada: completa la preparación segura.';
+return;
+}
+
+if(phase===1){
 if(tool==='Borrar'){
 delete items[i];
 links=links.filter(l=>!l.includes(i));
+wrong++;
 start=null;
+
 }else if(tool==='Cable'){
 if(!items[i]){
+wrong++;
 msg.textContent='Selecciona un elemento instalado.';
 return;
 }
@@ -89,27 +148,44 @@ if(start!==i&&!links.some(l=>l.includes(start)&&l.includes(i))){
 links.push([start,i]);
 }
 start=null;
-msg.textContent='Cable instalado.';
 }
+
 }else{
-items[i]={type:tool,done:false};
-msg.textContent='Elemento colocado.';
+if(items[i]){
+wrong++;
+links=links.filter(l=>!l.includes(i));
 }
-}else if(phase===2&&items[i]){
+items[i]={type:tool,done:false};
+dirty=true;
+}
+
+}else if(phase===3&&items[i]){
 if((items[i].type==='Luz')!==(tool==='Luminaria')){
-msg.textContent='Selecciona un acabado compatible.';
+wrong++;
+msg.textContent='Acabado incompatible.';
 return;
 }
 items[i].done=true;
-msg.textContent='Dispositivo instalado.';
+dirty=true;
 }
 draw();
 }
 
 function advance(){
 if(phase===0){
+if(safety!==4){
+errors++;
+msg.textContent='Completa los cuatro pasos de seguridad.';
+return;
+}
+phase=1;
+tool='Caja';
+msg.textContent='Instala '+(career.job>=3?3:2)+' cajas y una luz; conecta todos los puntos.';
+
+}else if(phase===1){
 let ids=Object.keys(items).map(Number);
 let seen=new Set(ids.slice(0,1));
+
 for(let k=0;k<ids.length;k++){
 for(let [a,b] of links){
 if(seen.has(a)||seen.has(b)){
@@ -118,39 +194,91 @@ seen.add(b);
 }
 }
 }
-if(ids.filter(i=>items[i].type==='Caja').length<2||
-!ids.some(i=>items[i].type==='Luz')||
-seen.size!==ids.length){
-msg.textContent='Instala dos cajas, una luz y conecta todos los puntos.';
+
+if(ids.filter(i=>items[i].type==='Caja').length<(career.job>=3?3:2)||!ids.some(i=>items[i].type==='Luz')||seen.size!==ids.length){
+failed++;
+msg.textContent='Inspección de objetivos fallida: revisa cajas, luz y conexiones.';
 return;
 }
-phase=1;
-msg.textContent='Objetivos superados. Paredes cerradas y pintadas.';
-}else if(phase===1){
+
 phase=2;
-tool='Receptáculo';
-msg.textContent='Instala los dispositivos finales.';
+msg.textContent='Paredes cerradas y pintadas.';
+
 }else if(phase===2){
+phase=3;
+tool='Receptáculo';
+msg.textContent='Instala los acabados.';
+
+}else if(phase===3){
 if(Object.values(items).some(v=>!v.done)){
-msg.textContent='Faltan dispositivos por instalar.';
+failed++;
+msg.textContent='Faltan acabados.';
 return;
 }
-phase=3;
-msg.textContent='¡Proyecto residencial completado!';
+phase=4;
+msg.textContent='Recoge los residuos antes de entregar.';
+
+}else if(phase===4){
+
+let scores=[
+Math.max(0,30-errors*8),
+Math.max(0,25-failed*5),
+Math.max(0,20-errors*4),
+Math.max(0,15-wrong*3),
+dirty?0:5,
+Math.max(0,5-wrong)
+];
+
+let total=scores.reduce((a,b)=>a+b,0);
+let xp=Math.round((250+Math.min(career.job-1,10)*25)*total/100);
+let cash=Math.round(500*total/100);
+
+if(errors)xp=Math.min(xp,125);
+
+career.xp+=xp;
+career.money+=cash;
+phase=5;
+career.job++;
+
+let ok=save();
+
+report.hidden=false;
+
+report.textContent=`Evaluación: ${total}/100
+Seguridad: ${scores[0]}/30
+Objetivos técnicos: ${scores[1]}/25
+Orden: ${scores[2]}/20
+Calidad: ${scores[3]}/15
+Limpieza: ${scores[4]}/5
+Materiales: ${scores[5]}/5
+Recompensa: $${cash} y ${xp} XP
+${ok?'Carrera guardada en este navegador.':'No se pudo guardar la carrera.'}`;
+
+msg.textContent='Proyecto entregado.';
+
+}else{
+reset();
+return;
 }
 draw();
 }
 
 function reset(){
 phase=0;
-tool='Caja';
+tool='';
 items={};
 links=[];
 start=null;
-msg.textContent='Instala dos cajas eléctricas y una luz.';
+safety=0;
+errors=0;
+dirty=false;
+failed=0;
+wrong=0;
+report.hidden=true;
+msg.textContent='Escenario simulado: circuito existente. Completa la preparación antes de intervenir.';
 draw();
 }
+
 reset();
 </script>
-</body>
 </html>
